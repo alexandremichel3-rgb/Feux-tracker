@@ -1,0 +1,616 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>FeuxTracker — Prédicteur de feux</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<style>
+  :root {
+    --rouge: #E24B4A; --rouge-bg: #FCEBEB; --rouge-dark: #A32D2D;
+    --vert: #639922; --vert-bg: #EAF3DE; --vert-dark: #3B6D11;
+    --orange: #BA7517; --orange-bg: #FAEEDA; --orange-dark: #854F0B;
+    --bg: #f5f4f0; --surface: #ffffff; --surface2: #f0efeb;
+    --border: rgba(0,0,0,0.1); --border2: rgba(0,0,0,0.06);
+    --text: #1a1a18; --text2: #6b6b66; --text3: #9e9e99;
+    --radius: 14px; --radius-sm: 8px;
+    --shadow: 0 2px 12px rgba(0,0,0,0.08);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'DM Sans', sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; }
+
+  .header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border2);
+    padding: 14px 20px;
+    display: flex; align-items: center; gap: 12px;
+    position: sticky; top: 0; z-index: 1000;
+    box-shadow: var(--shadow);
+  }
+  .header-icon {
+    width: 36px; height: 36px; border-radius: 10px;
+    background: linear-gradient(135deg, #E24B4A, #BA7517);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 18px;
+  }
+  .header h1 { font-size: 17px; font-weight: 600; }
+  .header span { font-size: 12px; color: var(--text2); margin-left: auto; }
+
+  .tabs {
+    display: flex; gap: 0;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border2);
+    padding: 0 20px;
+  }
+  .tab {
+    padding: 12px 18px; border: none; background: none;
+    font-family: 'DM Sans', sans-serif; font-size: 14px; font-weight: 500;
+    color: var(--text2); cursor: pointer;
+    border-bottom: 2px solid transparent; margin-bottom: -1px;
+    transition: all 0.15s;
+  }
+  .tab.active { color: var(--text); border-bottom-color: var(--text); }
+
+  .content { padding: 16px 20px; max-width: 600px; margin: 0 auto; }
+  .section { display: none; }
+  .section.active { display: block; }
+
+  #map, #map2 {
+    width: 100%; height: 280px;
+    border-radius: var(--radius); border: 1px solid var(--border);
+    margin-bottom: 14px; overflow: hidden;
+    box-shadow: var(--shadow);
+  }
+
+  .map-hint {
+    font-size: 12px; color: var(--text3);
+    text-align: center; margin-top: -10px; margin-bottom: 10px;
+  }
+
+  .search-row {
+    display: flex; gap: 8px; margin-bottom: 6px;
+  }
+  .search-row input {
+    flex: 1; padding: 10px 14px;
+    border: 1px solid var(--border); border-radius: var(--radius-sm);
+    font-family: 'DM Sans', sans-serif; font-size: 14px;
+    background: var(--surface); color: var(--text); outline: none;
+  }
+  .search-row input:focus { border-color: rgba(0,0,0,0.3); }
+  .btn-icon {
+    padding: 10px 14px; border-radius: var(--radius-sm);
+    border: 1px solid var(--border); background: var(--surface);
+    font-size: 16px; cursor: pointer; transition: background 0.15s; flex-shrink: 0;
+  }
+  .btn-icon:hover { background: var(--surface2); }
+  .search-results {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius-sm); margin-bottom: 10px; overflow: hidden;
+  }
+  .search-result-item {
+    padding: 10px 14px; cursor: pointer;
+    border-bottom: 1px solid var(--border2); transition: background 0.1s;
+  }
+  .search-result-item:last-child { border-bottom: none; }
+  .search-result-item:hover { background: var(--surface2); }
+  .search-result-name { font-size: 13px; font-weight: 500; color: var(--text); }
+  .search-result-addr { font-size: 12px; color: var(--text3); margin-top: 2px; }
+
+  .add-row {
+    display: flex; gap: 8px; margin-bottom: 14px;
+  }
+  .add-row input {
+    flex: 1; padding: 10px 14px;
+    border: 1px solid var(--border); border-radius: var(--radius-sm);
+    font-family: 'DM Sans', sans-serif; font-size: 14px;
+    background: var(--surface); color: var(--text);
+    outline: none;
+  }
+  .add-row input:focus { border-color: rgba(0,0,0,0.25); }
+  .add-row button {
+    padding: 10px 16px; border-radius: var(--radius-sm);
+    border: 1px solid var(--border); background: var(--text);
+    color: white; font-family: 'DM Sans', sans-serif; font-size: 14px;
+    font-weight: 500; cursor: pointer; white-space: nowrap;
+    transition: opacity 0.15s;
+  }
+  .add-row button:hover { opacity: 0.85; }
+
+  .feu-select-wrap { margin-bottom: 14px; }
+  .feu-select-wrap label { font-size: 12px; color: var(--text2); display: block; margin-bottom: 4px; }
+  .feu-select-wrap select {
+    width: 100%; padding: 10px 14px;
+    border: 1px solid var(--border); border-radius: var(--radius-sm);
+    font-family: 'DM Sans', sans-serif; font-size: 14px;
+    background: var(--surface); color: var(--text); outline: none;
+  }
+
+  .light-panel {
+    background: var(--surface); border-radius: var(--radius);
+    border: 1px solid var(--border2); padding: 16px;
+    display: flex; align-items: center; gap: 14px;
+    margin-bottom: 14px; box-shadow: var(--shadow);
+  }
+  .light-orb {
+    width: 44px; height: 44px; border-radius: 50%;
+    background: var(--surface2); border: 2px solid var(--border);
+    flex-shrink: 0; transition: all 0.3s;
+  }
+  .light-orb.rouge { background: var(--rouge); border-color: var(--rouge-dark); box-shadow: 0 0 0 6px var(--rouge-bg); }
+  .light-orb.vert  { background: var(--vert);  border-color: var(--vert-dark);  box-shadow: 0 0 0 6px var(--vert-bg); }
+  .light-orb.orange{ background: var(--orange); border-color: var(--orange-dark); box-shadow: 0 0 0 6px var(--orange-bg); }
+  .light-text { flex: 1; }
+  .light-name { font-size: 15px; font-weight: 600; }
+  .light-sub  { font-size: 12px; color: var(--text2); margin-top: 2px; }
+  .light-timer {
+    font-family: 'DM Mono', monospace; font-size: 26px; font-weight: 500;
+    color: var(--text); min-width: 70px; text-align: right;
+  }
+
+  .sig-btns { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+  .sig-btn {
+    padding: 16px 8px; border-radius: var(--radius);
+    border: 2px solid transparent; cursor: pointer;
+    font-family: 'DM Sans', sans-serif; font-size: 15px; font-weight: 600;
+    transition: all 0.12s; position: relative; overflow: hidden;
+  }
+  .sig-btn::after {
+    content: ''; position: absolute; inset: 0;
+    background: currentColor; opacity: 0; transition: opacity 0.12s;
+  }
+  .sig-btn:active::after { opacity: 0.08; }
+  .sig-btn:active { transform: scale(0.96); }
+  .sig-btn.rouge  { background: var(--rouge-bg);  color: var(--rouge-dark); border-color: var(--rouge); }
+  .sig-btn.vert   { background: var(--vert-bg);   color: var(--vert-dark);  border-color: var(--vert); }
+  .sig-btn.orange { background: var(--orange-bg); color: var(--orange-dark);border-color: var(--orange); }
+
+  .pred-card {
+    background: var(--surface); border-radius: var(--radius);
+    border: 1px solid var(--border2); padding: 16px;
+    box-shadow: var(--shadow); margin-bottom: 14px;
+  }
+  .pred-label { font-size: 11px; font-weight: 600; letter-spacing: 0.6px; text-transform: uppercase; color: var(--text3); margin-bottom: 12px; }
+
+  .pred-next-row {
+    display: flex; align-items: center; gap: 10px; margin-bottom: 8px;
+  }
+  .pred-badge {
+    padding: 5px 12px; border-radius: 99px; font-size: 13px; font-weight: 600;
+  }
+  .pred-badge.rouge  { background: var(--rouge-bg);  color: var(--rouge-dark); }
+  .pred-badge.vert   { background: var(--vert-bg);   color: var(--vert-dark); }
+  .pred-badge.orange { background: var(--orange-bg); color: var(--orange-dark); }
+  .pred-arrow { color: var(--text3); font-size: 16px; }
+  .pred-countdown {
+    font-family: 'DM Mono', monospace; font-size: 28px; font-weight: 500;
+    margin-left: auto;
+  }
+  .pred-countdown.urgent { color: var(--rouge); animation: pulse 0.6s ease-in-out infinite alternate; }
+  .pred-countdown.soon { color: var(--orange); }
+  @keyframes pulse { from { opacity: 1; } to { opacity: 0.5; } }
+
+  .pred-msg { font-size: 13px; color: var(--text2); margin-bottom: 10px; }
+
+  .progress-wrap { background: var(--surface2); border-radius: 99px; height: 8px; overflow: hidden; margin-bottom: 12px; }
+  .progress-fill { height: 100%; border-radius: 99px; transition: width 0.5s linear; }
+  .progress-fill.rouge  { background: var(--rouge); }
+  .progress-fill.vert   { background: var(--vert); }
+  .progress-fill.orange { background: var(--orange); }
+
+  .cycle-chips { display: flex; gap: 8px; }
+  .cycle-chip {
+    flex: 1; text-align: center; background: var(--surface2);
+    border-radius: var(--radius-sm); padding: 8px 4px;
+  }
+  .cycle-chip-lbl { font-size: 11px; color: var(--text3); }
+  .cycle-chip-val { font-family: 'DM Mono', monospace; font-size: 14px; font-weight: 500; margin-top: 3px; }
+
+  .no-data { text-align: center; color: var(--text2); font-size: 14px; padding: 12px 0; }
+
+  /* Community */
+  .comm-list { display: flex; flex-direction: column; gap: 10px; }
+  .comm-card {
+    background: var(--surface); border-radius: var(--radius);
+    border: 1px solid var(--border2); padding: 14px;
+    box-shadow: var(--shadow);
+  }
+  .comm-top { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+  .comm-orb { width: 14px; height: 14px; border-radius: 50%; flex-shrink: 0; }
+  .comm-orb.rouge  { background: var(--rouge); }
+  .comm-orb.vert   { background: var(--vert); }
+  .comm-orb.orange { background: var(--orange); }
+  .comm-orb.idle   { background: var(--border); }
+  .comm-name { font-size: 15px; font-weight: 600; flex: 1; }
+  .comm-n { font-size: 12px; color: var(--text3); }
+  .del-btn {
+    font-size: 12px; color: var(--text3); border: none; background: none;
+    cursor: pointer; padding: 3px 8px; border-radius: var(--radius-sm);
+    transition: all 0.12s;
+  }
+  .del-btn:hover { background: var(--rouge-bg); color: var(--rouge-dark); }
+  .comm-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip {
+    font-size: 12px; padding: 3px 10px; border-radius: 99px; font-weight: 500;
+  }
+  .chip.rouge  { background: var(--rouge-bg);  color: var(--rouge-dark); }
+  .chip.vert   { background: var(--vert-bg);   color: var(--vert-dark); }
+  .chip.orange { background: var(--orange-bg); color: var(--orange-dark); }
+  .chip.none   { background: var(--surface2);  color: var(--text3); }
+
+  .empty-state { text-align: center; padding: 3rem 1rem; color: var(--text2); }
+  .empty-state p { margin-top: 8px; font-size: 14px; }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div class="header-icon">🚦</div>
+  <h1>FeuxTracker</h1>
+  <span id="headerInfo">Prédicteur de cycles</span>
+</div>
+
+<div class="tabs">
+  <button class="tab active" onclick="switchTab('record', this)">Enregistrer</button>
+  <button class="tab" onclick="switchTab('community', this)">Mes feux</button>
+</div>
+
+<div class="content">
+
+  <!-- ENREGISTRER -->
+  <div class="section active" id="record">
+    <div id="map"></div>
+    <p class="map-hint">Clique sur la carte pour placer un feu, ou recherche une adresse</p>
+
+    <div class="search-row">
+      <input type="text" id="searchAddr" placeholder="Rechercher une adresse, une ville…" onkeydown="if(event.key==='Enter') searchAddress()"/>
+      <button class="btn-icon" onclick="searchAddress()" title="Rechercher">🔍</button>
+      <button class="btn-icon" id="locateBtn" onclick="locateMe()" title="Me localiser">📍</button>
+    </div>
+    <div class="search-results" id="searchResults"></div>
+
+    <div class="add-row">
+      <input type="text" id="newFeuName" placeholder="Nom du feu (ex : Carrefour Mairie)"/>
+      <button onclick="addFeu()">+ Ajouter</button>
+    </div>
+
+    <div class="feu-select-wrap">
+      <label>Feu actif</label>
+      <select id="feuSelect" onchange="selectFeu(this.value)">
+        <option value="">— Sélectionne un feu —</option>
+      </select>
+    </div>
+
+    <div class="light-panel">
+      <div class="light-orb idle" id="lightOrb"></div>
+      <div class="light-text">
+        <div class="light-name" id="lightName">Aucun feu</div>
+        <div class="light-sub" id="lightSub">Crée ou sélectionne un feu</div>
+      </div>
+      <div class="light-timer" id="timerEl">—</div>
+    </div>
+
+    <div class="sig-btns">
+      <button class="sig-btn rouge" onclick="signal('rouge')">🔴 Rouge</button>
+      <button class="sig-btn vert"  onclick="signal('vert')">🟢 Vert</button>
+      <button class="sig-btn orange" onclick="signal('orange')">🟡 Orange</button>
+    </div>
+
+    <div class="pred-card">
+      <div class="pred-label">Prédiction temps réel</div>
+      <div id="predContent"><div class="no-data">Sélectionne un feu et commence à appuyer sur les couleurs</div></div>
+    </div>
+  </div>
+
+  <!-- MES FEUX -->
+  <div class="section" id="community">
+    <div id="map2"></div>
+    <div class="comm-list" id="commList"></div>
+  </div>
+
+</div>
+
+<script>
+const STORAGE_KEY = 'feuxtracker_v3';
+let db = (() => { try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || {feux:{}}; } catch(e){ return {feux:{}}; } })();
+const save = () => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(db)); } catch(e){} };
+
+let currentFeuId = null;
+let currentColor = null;
+let colorStart = null;
+let timerIv = null;
+let predIv = null;
+let map1 = null, map2 = null;
+let markers1 = {}, markers2 = {};
+let pendingLat = null, pendingLng = null;
+let userLat = 43.84, userLng = 5.05;
+
+// GEOLOCATION
+navigator.geolocation && navigator.geolocation.getCurrentPosition(p => {
+  userLat = p.coords.latitude; userLng = p.coords.longitude;
+  if (map1) map1.setView([userLat, userLng], 16);
+  if (map2) map2.setView([userLat, userLng], 15);
+});
+
+// TABS
+function switchTab(tab, btn) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+  document.getElementById(tab).classList.add('active');
+  btn.classList.add('active');
+  if (tab === 'community') {
+    renderCommunity();
+    setTimeout(() => { if(map2) map2.invalidateSize(); refreshMarkers2(); }, 150);
+  } else {
+    setTimeout(() => { if(map1) map1.invalidateSize(); }, 150);
+  }
+}
+
+// MAP INIT
+function makeIcon(color) {
+  const c = color==='rouge'?'#E24B4A': color==='vert'?'#639922': color==='orange'?'#BA7517':'#aaa';
+  return L.divIcon({
+    html: `<div style="width:18px;height:18px;border-radius:50%;background:${c};border:2.5px solid white;box-shadow:0 2px 6px rgba(0,0,0,0.3)"></div>`,
+    className:'', iconSize:[18,18], iconAnchor:[9,9]
+  });
+}
+
+// SEARCH ADDRESS (Nominatim)
+async function searchAddress() {
+  const q = document.getElementById('searchAddr').value.trim();
+  if (!q) return;
+  const res = document.getElementById('searchResults');
+  res.innerHTML = '<div class="search-result-item"><div class="search-result-name">Recherche en cours…</div></div>';
+  res.style.display = 'block';
+  try {
+    const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(q)}&limit=5&addressdetails=1`, { headers: { 'Accept-Language': 'fr' } });
+    const data = await r.json();
+    if (!data.length) { res.innerHTML = '<div class="search-result-item"><div class="search-result-name">Aucun résultat</div></div>'; return; }
+    res.innerHTML = data.map(d => {
+      const name = d.display_name.split(',')[0];
+      const addr = d.display_name.split(',').slice(1,3).join(',').trim();
+      return `<div class="search-result-item" onclick="goToResult(${d.lat}, ${d.lon})">
+        <div class="search-result-name">${name}</div>
+        <div class="search-result-addr">${addr}</div>
+      </div>`;
+    }).join('');
+  } catch(e) {
+    res.innerHTML = '<div class="search-result-item"><div class="search-result-name">Erreur de recherche</div></div>';
+  }
+}
+
+function goToResult(lat, lng) {
+  lat = parseFloat(lat); lng = parseFloat(lng);
+  map1.setView([lat, lng], 17);
+  pendingLat = lat; pendingLng = lng;
+  document.getElementById('searchResults').style.display = 'none';
+  document.getElementById('newFeuName').focus();
+}
+
+// LOCATE ME
+function locateMe() {
+  const btn = document.getElementById('locateBtn');
+  btn.textContent = '⏳';
+  navigator.geolocation.getCurrentPosition(p => {
+    userLat = p.coords.latitude; userLng = p.coords.longitude;
+    map1.setView([userLat, userLng], 17);
+    btn.textContent = '📍';
+  }, () => {
+    alert('Localisation refusée ou indisponible.');
+    btn.textContent = '📍';
+  });
+}
+
+function initMaps() {
+  // Map 1
+  map1 = L.map('map').setView([userLat, userLng], 15);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution:'© OpenStreetMap', maxZoom:19 }).addTo(map1);
+  map1.on('click', e => { pendingLat = e.latlng.lat; pendingLng = e.latlng.lng; document.getElementById('newFeuName').focus(); });
+
+  // Map 2
+  map2 = L.map('map2').setView([userLat, userLng], 14);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution:'© OpenStreetMap', maxZoom:19 }).addTo(map2);
+
+  refreshSelect();
+  refreshMarkers1();
+  refreshMarkers2();
+}
+
+function refreshMarkers1() {
+  Object.values(markers1).forEach(m => m.remove()); markers1 = {};
+  Object.entries(db.feux).forEach(([id, feu]) => {
+    const mk = L.marker([feu.lat, feu.lng], { icon: makeIcon(feu.currentColor||'idle') }).addTo(map1);
+    mk.bindTooltip(feu.name, { permanent: false });
+    mk.on('click', () => { document.getElementById('feuSelect').value = id; selectFeu(id); });
+    markers1[id] = mk;
+  });
+}
+
+function refreshMarkers2() {
+  if (!map2) return;
+  Object.values(markers2).forEach(m => m.remove()); markers2 = {};
+  Object.entries(db.feux).forEach(([id, feu]) => {
+    const mk = L.marker([feu.lat, feu.lng], { icon: makeIcon(feu.currentColor||'idle') }).addTo(map2);
+    mk.bindTooltip(feu.name, { permanent: true, direction:'top', offset:[0,-6] });
+    markers2[id] = mk;
+  });
+}
+
+// ADD FEU
+function addFeu() {
+  const name = document.getElementById('newFeuName').value.trim();
+  if (!name) { alert('Donne un nom au feu !'); return; }
+  const lat = pendingLat !== null ? pendingLat : userLat + (Math.random()-.5)*0.003;
+  const lng = pendingLng !== null ? pendingLng : userLng + (Math.random()-.5)*0.003;
+  const id = 'feu_' + Date.now();
+  db.feux[id] = { name, lat, lng, durations:{rouge:[],vert:[],orange:[]}, history:[], currentColor:null };
+  save();
+  document.getElementById('newFeuName').value = '';
+  pendingLat = null; pendingLng = null;
+  refreshSelect();
+  refreshMarkers1();
+  document.getElementById('feuSelect').value = id;
+  selectFeu(id);
+  map1.setView([lat, lng], 17);
+}
+
+// SELECT FEU
+function selectFeu(id) {
+  currentFeuId = id;
+  clearInterval(timerIv); clearInterval(predIv);
+  currentColor = null; colorStart = null;
+  document.getElementById('timerEl').textContent = '—';
+
+  if (!id || !db.feux[id]) {
+    document.getElementById('lightOrb').className = 'light-orb idle';
+    document.getElementById('lightName').textContent = 'Aucun feu';
+    document.getElementById('lightSub').textContent = 'Crée ou sélectionne un feu';
+    document.getElementById('predContent').innerHTML = '<div class="no-data">Sélectionne un feu et commence à appuyer sur les couleurs</div>';
+    return;
+  }
+  const feu = db.feux[id];
+  document.getElementById('lightOrb').className = 'light-orb ' + (feu.currentColor||'idle');
+  document.getElementById('lightName').textContent = feu.name;
+  document.getElementById('lightSub').textContent = feu.history.length + ' mesure(s)';
+  document.getElementById('headerInfo').textContent = feu.name;
+  renderPred();
+}
+
+function refreshSelect() {
+  const sel = document.getElementById('feuSelect');
+  const cur = sel.value;
+  sel.innerHTML = '<option value="">— Sélectionne un feu —</option>';
+  Object.entries(db.feux).forEach(([id,feu]) => {
+    const o = document.createElement('option');
+    o.value = id; o.textContent = feu.name;
+    sel.appendChild(o);
+  });
+  if (cur && db.feux[cur]) sel.value = cur;
+}
+
+// SIGNAL
+function signal(color) {
+  if (!currentFeuId || !db.feux[currentFeuId]) { alert('Sélectionne un feu d\'abord !'); return; }
+  const now = Date.now();
+  const feu = db.feux[currentFeuId];
+
+  if (currentColor && colorStart) {
+    const elapsed = parseFloat(((now - colorStart)/1000).toFixed(2));
+    feu.durations[currentColor].push(elapsed);
+    if (feu.durations[currentColor].length > 30) feu.durations[currentColor].shift();
+    feu.history.unshift({ color: currentColor, duration: elapsed, ts: now });
+    if (feu.history.length > 100) feu.history.pop();
+  }
+
+  currentColor = color; colorStart = now;
+  feu.currentColor = color;
+  save();
+
+  document.getElementById('lightOrb').className = 'light-orb ' + color;
+  document.getElementById('lightSub').textContent = feu.history.length + ' mesure(s)';
+  document.getElementById('timerEl').textContent = '0.0s';
+  if (markers1[currentFeuId]) markers1[currentFeuId].setIcon(makeIcon(color));
+
+  clearInterval(timerIv);
+  timerIv = setInterval(() => {
+    if (!colorStart) return;
+    document.getElementById('timerEl').textContent = ((Date.now()-colorStart)/1000).toFixed(1)+'s';
+  }, 100);
+
+  clearInterval(predIv);
+  renderPred();
+  predIv = setInterval(renderPred, 500);
+}
+
+// UTILS
+function avg(arr) { return arr&&arr.length ? arr.reduce((a,b)=>a+b,0)/arr.length : null; }
+function nextC(c) { return c==='rouge'?'vert': c==='vert'?'orange':'rouge'; }
+const labels = {rouge:'Rouge', vert:'Vert', orange:'Orange'};
+
+// PREDICTION
+function renderPred() {
+  if (!currentFeuId || !db.feux[currentFeuId]) return;
+  const feu = db.feux[currentFeuId];
+  const rA = avg(feu.durations.rouge), vA = avg(feu.durations.vert), oA = avg(feu.durations.orange);
+  let html = '';
+
+  if ((!rA && !vA) || !currentColor) {
+    const need = Math.max(0, 4 - feu.history.length);
+    html = `<div class="no-data">Encore ${need} mesure(s) pour activer les prédictions…</div>`;
+  } else {
+    const elapsed = colorStart ? (Date.now()-colorStart)/1000 : 0;
+    const curAvg = avg(feu.durations[currentColor]);
+    const next = nextC(currentColor);
+    const nextAvg = avg(feu.durations[next]);
+    let countdown = curAvg ? Math.max(0, curAvg - elapsed) : null;
+    const progress = curAvg ? Math.min(100, elapsed/curAvg*100) : 0;
+
+    if (countdown !== null) {
+      const urgentClass = countdown < 5 ? 'urgent' : countdown < 15 ? 'soon' : '';
+      const msg = countdown < 3 ? '🚨 Changement imminent !' : countdown < 10 ? '⚠️ Bientôt...' : countdown < 20 ? 'Encore un moment' : 'Cycle en cours';
+      html += `
+        <div class="pred-next-row">
+          <span style="font-size:13px;color:var(--text2)">Maintenant :</span>
+          <span class="pred-badge ${currentColor}">${labels[currentColor]}</span>
+          <span class="pred-arrow">→</span>
+          <span class="pred-badge ${next}">${labels[next]}</span>
+          <span class="pred-countdown ${urgentClass}">${countdown.toFixed(0)}s</span>
+        </div>
+        <div class="pred-msg">${msg}</div>
+        <div class="progress-wrap"><div class="progress-fill ${currentColor}" style="width:${Math.round(progress)}%"></div></div>
+      `;
+    }
+
+    const total = (rA||0)+(vA||0)+(oA||0);
+    html += `<div class="cycle-chips">
+      <div class="cycle-chip"><div class="cycle-chip-lbl">🔴 Rouge</div><div class="cycle-chip-val">${rA ? rA.toFixed(1)+'s' : '—'}</div></div>
+      <div class="cycle-chip"><div class="cycle-chip-lbl">🟢 Vert</div><div class="cycle-chip-val">${vA ? vA.toFixed(1)+'s' : '—'}</div></div>
+      <div class="cycle-chip"><div class="cycle-chip-lbl">🟡 Orange</div><div class="cycle-chip-val">${oA ? oA.toFixed(1)+'s' : '—'}</div></div>
+    </div>`;
+    if (total > 0) html += `<div style="font-size:12px;color:var(--text3);margin-top:8px;text-align:right;">Cycle complet ≈ ${total.toFixed(0)}s · basé sur ${feu.history.length} mesures</div>`;
+  }
+  document.getElementById('predContent').innerHTML = html;
+}
+
+// COMMUNITY
+function renderCommunity() {
+  const list = document.getElementById('commList');
+  const feux = Object.entries(db.feux);
+  if (!feux.length) {
+    list.innerHTML = '<div class="empty-state"><div style="font-size:3rem">🚦</div><p>Aucun feu enregistré.<br>Va dans "Enregistrer" pour en créer un !</p></div>';
+    return;
+  }
+  list.innerHTML = feux.map(([id, feu]) => {
+    const rA=avg(feu.durations.rouge), vA=avg(feu.durations.vert), oA=avg(feu.durations.orange);
+    const col = feu.currentColor||'idle';
+    const chips = (rA||vA||oA) ? `
+      ${rA?`<span class="chip rouge">Rouge ${rA.toFixed(1)}s</span>`:''}
+      ${vA?`<span class="chip vert">Vert ${vA.toFixed(1)}s</span>`:''}
+      ${oA?`<span class="chip orange">Orange ${oA.toFixed(1)}s</span>`:''}
+    ` : `<span class="chip none">Pas encore de données</span>`;
+    return `<div class="comm-card">
+      <div class="comm-top">
+        <div class="comm-orb ${col}"></div>
+        <div class="comm-name">${feu.name}</div>
+        <span class="comm-n">${feu.history.length} mesures</span>
+        <button class="del-btn" onclick="delFeu('${id}')">Supprimer</button>
+      </div>
+      <div class="comm-chips">${chips}</div>
+    </div>`;
+  }).join('');
+}
+
+function delFeu(id) {
+  if (!confirm('Supprimer ce feu et ses données ?')) return;
+  delete db.feux[id];
+  save();
+  if (currentFeuId===id) { currentFeuId=null; selectFeu(null); document.getElementById('feuSelect').value=''; }
+  refreshSelect();
+  refreshMarkers1();
+  renderCommunity();
+  refreshMarkers2();
+}
+</script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" onload="initMaps()"></script>
+</body>
+</html>
